@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Sandbox, testEnvironment } from "../src/sandbox.js";
 import { runCommand } from "../src/test-checkout.js";
 
@@ -125,5 +125,17 @@ describe.runIf(canSandbox)("Sandbox", () => {
     const result = await run("sleep 60", 2_000);
     expect(result).toMatchObject({ exitCode: null, timedOut: true });
     expect(result.durationMs).toBeLessThan(20_000);
+  });
+
+  it("kills the processes a timed-out command started", async () => {
+    const result = await run("sleep 4711 & sleep 4712 & wait", 2_000);
+    expect(result).toMatchObject({ exitCode: null, timedOut: true });
+    await vi.waitFor(
+      () => {
+        const survivors = spawnSync("pgrep", ["-f", "^sleep 471[12]$"]);
+        expect(survivors.stdout.toString()).toBe("");
+      },
+      { timeout: 5_000 },
+    );
   });
 });

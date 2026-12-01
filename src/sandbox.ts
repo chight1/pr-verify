@@ -66,6 +66,11 @@ export function testEnvironment(
 
 // Runs as root inside the new namespaces. Mounts to keep are moved aside
 // before the directories above them are hidden, then moved back.
+//
+// The command runs as a child of this script, not in its place. unshare marks
+// this script, the namespace's first process, to die with unshare, and Linux
+// clears that mark from a process that changes user. Staying root keeps the
+// mark, and when the first process dies the kernel kills the rest.
 const SETUP = `set -eu
 uid=$1 gid=$2 cwd=$3 keep=$4 hide=$5
 shift 5
@@ -98,7 +103,7 @@ KEEP
 mount -t tmpfs -o mode=0755 tmpfs /run
 ip link set lo up
 cd "$cwd"
-exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all -- "$@"`;
+setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all -- "$@"`;
 
 export interface SandboxedCommand {
   file: string;
