@@ -7,8 +7,9 @@ also fails when the registry has had it for less than 30 days, since it may be
 registered to catch a made-up name. A version the pull request adds to a
 lockfile fails when it was published less than 7 days ago, which is how a
 hijacked maintainer account ships malware before anyone notices, unless a
-published advisory names it as the fix for a vulnerability, and a package it
-adds to a lockfile from git or a URL fails, as a direct one does.
+published advisory names it as the fix for a vulnerability or the project's
+approved versions, as the base commit has them, list it. A package it adds to a
+lockfile from git or a URL fails, as a direct one does.
 
 With GATE_SCOPE set to changes, only the dependencies the pull request adds are
 looked up, so a codebase whose existing dependencies fail can still take a pull
@@ -30,6 +31,13 @@ from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, TypeVar
 
+from approved_versions import (
+    APPROVED_VERSIONS_FILE,
+    ApprovedVersion,
+    approved_versions,
+    unreadable_entries,
+    unreadable_problem,
+)
 from cpp_manifest_parsing import local_vcpkg_ports, with_vcpkg_configuration
 from lockfile_parsing import lockfile_parser, outside_source_parser
 from manifest_parsing import manifest_parser
@@ -205,11 +213,15 @@ def source_problem(locked: LockedSource) -> str:
     )
 
 
-def version_problem(locked: LockedVersion, now: datetime) -> str | None:
+def version_problem(
+    locked: LockedVersion, now: datetime, approved: set[ApprovedVersion]
+) -> str | None:
     released = RELEASED[locked.ecosystem](locked.name, locked.version)
     problem = age_problem(str(locked), released, now, MINIMUM_VERSION_AGE)
     if problem is None or released is None:
         return problem
+    if (locked.ecosystem, locked.name, locked.version) in approved:
+        return None
     # A version too new to trust still passes when an advisory names it as a fix,
     # so a security update is never held back.
     if fixes_advisory(locked.ecosystem, locked.name, locked.version):
@@ -217,13 +229,21 @@ def version_problem(locked: LockedVersion, now: datetime) -> str | None:
     return problem
 
 
+def approved_on_base(base: str) -> set[ApprovedVersion]:
+    """The approved versions as the base commit has them, so a pull request
+    cannot approve the versions it adds."""
+    return approved_versions(commit_text(base, APPROVED_VERSIONS_FILE))
+
+
 def problems(
-    dependencies: list[Dependency], versions: list[LockedVersion]
+    dependencies: list[Dependency],
+    versions: list[LockedVersion],
+    approved: set[ApprovedVersion],
 ) -> list[str]:
     """Every failure, with the registries asked many packages at a time."""
     now = datetime.now(UTC)
     check_package = partial(package_problem, now=now)
-    check_version = partial(version_problem, now=now)
+    check_version = partial(version_problem, now=now, approved=approved)
     with ThreadPoolExecutor(max_workers=LOOKUP_THREADS) as pool:
         package_results = list(pool.map(check_package, dependencies))
         version_results = list(pool.map(check_version, versions))
@@ -246,7 +266,10 @@ def main() -> int:
         dependencies = [dependency for dependency in dependencies if dependency.added]
     versions = added_versions(tracked, base)
     found = [source_problem(locked) for locked in added_sources(tracked, base)]
-    found.extend(problems(dependencies, versions))
+    found.extend(problems(dependencies, versions, approved_on_base(base)))
+    # A line that cannot be read fails in the pull request that writes it.
+    unreadable = unreadable_entries(checkout_text(APPROVED_VERSIONS_FILE))
+    found.extend(unreadable_problem(entry) for entry in unreadable)
     for problem in found:
         sys.stderr.write(f"{problem}\n")
     if found:

@@ -1,0 +1,7 @@
+# Versions approved before they are 7 days old, the age the gate asks of every
+# version a pull request adds to a lockfile. One to a line:
+#
+#   <ecosystem> <package> <exact version> <reason>
+#
+# The gate reads this file from the branch a pull request merges into, so a
+# line counts once it is merged, never in the pull request that adds it.
