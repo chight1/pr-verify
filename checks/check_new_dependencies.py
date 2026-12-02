@@ -213,6 +213,10 @@ def source_problem(locked: LockedSource) -> str:
     )
 
 
+def is_approved(locked: LockedVersion, approved: set[ApprovedVersion]) -> bool:
+    return (locked.ecosystem, locked.name, locked.version) in approved
+
+
 def version_problem(
     locked: LockedVersion, now: datetime, approved: set[ApprovedVersion]
 ) -> str | None:
@@ -220,7 +224,7 @@ def version_problem(
     problem = age_problem(str(locked), released, now, MINIMUM_VERSION_AGE)
     if problem is None or released is None:
         return problem
-    if (locked.ecosystem, locked.name, locked.version) in approved:
+    if is_approved(locked, approved):
         return None
     # A version too new to trust still passes when an advisory names it as a fix,
     # so a security update is never held back.

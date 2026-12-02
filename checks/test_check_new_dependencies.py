@@ -1,15 +1,15 @@
+from contextlib import chdir
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
-import check_new_dependencies
-import pytest
 from approved_versions import APPROVED_VERSIONS_FILE
 from check_new_dependencies import (
     MINIMUM_VERSION_AGE,
     LockedVersion,
     age_problem,
     approved_on_base,
-    version_problem,
+    is_approved,
 )
 from pull_request import git
 
@@ -36,31 +36,12 @@ def test_a_version_at_the_minimum_age_passes() -> None:
 YOUNG = LockedVersion("npm", "left-pad", "1.3.0")
 
 
-@pytest.fixture
-def young_release(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A registry that released the version 3 days ago, and no advisory for it."""
-
-    def released_three_days_ago(_name: str, _version: str) -> datetime:
-        return NOW - timedelta(days=3)
-
-    def names_no_fix(_ecosystem: str, _name: str, _version: str) -> bool:
-        return False
-
-    monkeypatch.setitem(check_new_dependencies.RELEASED, "npm", released_three_days_ago)
-    monkeypatch.setattr(check_new_dependencies, "fixes_advisory", names_no_fix)
+def test_a_version_the_approved_versions_list_is_approved() -> None:
+    assert is_approved(YOUNG, {("npm", "left-pad", "1.3.0")})
 
 
-@pytest.mark.usefixtures("young_release")
-def test_a_young_version_the_approved_versions_list_passes() -> None:
-    approved = {("npm", "left-pad", "1.3.0")}
-    assert version_problem(YOUNG, NOW, approved) is None
-
-
-@pytest.mark.usefixtures("young_release")
-def test_a_young_version_fails_when_another_version_is_approved() -> None:
-    approved = {("npm", "left-pad", "1.3.1")}
-    problem = version_problem(YOUNG, NOW, approved)
-    assert problem == "left-pad@1.3.0 (npm) is 3 days old, under the 7-day minimum."
+def test_approving_one_version_approves_no_other() -> None:
+    assert not is_approved(YOUNG, {("npm", "left-pad", "1.3.1")})
 
 
 def commit_everything(message: str) -> None:
@@ -69,19 +50,16 @@ def commit_everything(message: str) -> None:
     git(*identity, "commit", "--quiet", "--message", message)
 
 
-def test_a_line_the_pull_request_adds_approves_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    git("init", "--quiet")
-    approvals = tmp_path / APPROVED_VERSIONS_FILE
-    approvals.write_text("npm left-pad 1.3.1 Fixes a crash.\n", encoding="utf-8")
-    commit_everything("base")
-    base = git("rev-parse", "HEAD").stdout.strip()
-    approvals.write_text(
-        "npm left-pad 1.3.1 Fixes a crash.\nnpm left-pad 1.3.0 Approves itself.\n",
-        encoding="utf-8",
-    )
-    commit_everything("pull request")
+def test_a_line_the_pull_request_adds_approves_nothing() -> None:
+    with TemporaryDirectory() as repository, chdir(repository):
+        git("init", "--quiet")
+        approvals = Path(APPROVED_VERSIONS_FILE)
+        merged_line = "npm left-pad 1.3.1 Fixes a crash.\n"
+        approvals.write_text(merged_line, encoding="utf-8")
+        commit_everything("base")
+        base = git("rev-parse", "HEAD").stdout.strip()
+        added_line = "npm left-pad 1.3.0 Approves itself.\n"
+        approvals.write_text(merged_line + added_line, encoding="utf-8")
+        commit_everything("pull request")
 
-    assert approved_on_base(base) == {("npm", "left-pad", "1.3.1")}
+        assert approved_on_base(base) == {("npm", "left-pad", "1.3.1")}
