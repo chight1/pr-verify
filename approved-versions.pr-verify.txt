@@ -5,3 +5,5 @@
 #
 # The gate reads this file from the branch a pull request merges into, so a
 # line counts once it is merged, never in the pull request that adds it.
+
+npm cross-spawn 7.1.1 Fixes CVE-2026-137197, command injection on Windows. Its advisory is on the package's own repository and not yet in OSV under the package.
