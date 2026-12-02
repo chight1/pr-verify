@@ -1,6 +1,7 @@
-# CI for PR Verify itself: its own gate and review, from this commit's copy of
-# the workflow, and a check that dist/ matches src/. The review runs the
-# released action, so a PR cannot change the reviewer that judges it.
+# CI for PR Verify itself: the gate and review from this commit's copy of the
+# workflow, the gate again from the last release, and a check that dist/
+# matches src/. A pull request can change this commit's copy but not the
+# release.
 name: ci
 
 on:
@@ -30,6 +31,26 @@ jobs:
       audit-command: npm audit --audit-level=high
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+  # The gate as the last release has it, with the commands of the gate above. A
+  # pull request that weakens a check still has to pass the check as released.
+  released:
+    uses: chight1/pr-verify/.github/workflows/pr-verify.yml@v2
+    # The review job in the called workflow asks for the last two. GitHub
+    # refuses a call that grants any job less than it asks for, even a job
+    # that will not run.
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    with:
+      runtime: node
+      runtime-version: "24"
+      install-command: npm ci
+      build-command: npm run typecheck && npm run build
+      test-command: PR_VERIFY_CANARY="canary-$GITHUB_RUN_ID" npm test
+      audit-command: npm audit --audit-level=high
+      review: false
 
   dist:
     runs-on: ubuntu-24.04
